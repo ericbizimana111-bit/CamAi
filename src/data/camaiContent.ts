@@ -211,8 +211,8 @@ export const WHY_CAMAI = [
 ] as const;
 
 export const CONTACT_INFO = {
-  phoneDisplay: "+250 789 351 453",
-  phoneHref: "tel:+250789351453",
+  phoneDisplay: "+250 791 801 043",
+  phoneHref: "tel:+250791801043",
   email: "igirimpuhwenoah68@gmail.com",
   emailHref:
     "mailto:igirimpuhwenoah68@gmail.com?subject=CamAI%20Demo%20%26%20Partnership%20Inquiry",

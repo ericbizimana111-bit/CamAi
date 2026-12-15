@@ -1,8 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
+import Image from "next/image";
 import { motion, useReducedMotion } from "framer-motion";
 import {
+  Activity,
   ArrowRight,
   Bell,
   Camera,
@@ -10,382 +12,322 @@ import {
   Play,
   Scan,
   ShieldCheck,
-  Sparkles,
   UserCheck,
 } from "lucide-react";
 
-const headlineWordsLine1 = ["See", "Beyond", "Surveillance."];
-const headlineWordsLine2 = ["Experience", "Intelligent", "Security."];
+/* ------------------------------------------------------------------ */
+/* Camera feed config                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Real photos, loaded from Unsplash (free under the Unsplash License).
+ * Swap ACTIVE_FEED to try another one. Requires images.unsplash.com in
+ * next.config `images.remotePatterns`.
+ */
+const FEED_OPTIONS = {
+  hallway: {
+    // Downloaded from Unsplash into /public/images (loads fast, no network dependency)
+    src: "/images/camai-hero-feed.jpg",
+    alt: "People walking along an indoor hallway",
+    credit: { name: "Filippo Cesarini", url: "https://unsplash.com/photos/people-walking-on-hallway-during-daytime-cBsoLJpkwsI" },
+  },
+  arcade: {
+    src: "https://images.unsplash.com/photo-1587834275931-47af75fd7a25?auto=format&fit=crop&w=1200&q=80",
+    alt: "People walking through a covered building arcade",
+    credit: { name: "Claudia Owczarek", url: "https://unsplash.com/photos/people-walking-inside-building-during-daytime-tKuL26iUfbQ" },
+  },
+} as const;
+
+const ACTIVE_FEED: keyof typeof FEED_OPTIONS = "hallway";
+const FEED_IMAGE = FEED_OPTIONS[ACTIVE_FEED];
+
+/**
+ * Detection boxes drawn over the photo. Positions are percentages of the frame,
+ * so after you add your photo, adjust left/top/width/height until each box
+ * sits on the right person or object.
+ */
+type Detection = {
+  id: string;
+  label: string;
+  confidence?: number;
+  variant: "primary" | "secondary" | "object";
+  box: { left: number; top: number; width: number; height: number };
+};
+
+const DETECTIONS: Detection[] = [
+  { id: "p1", label: "Visitor", confidence: 98, variant: "primary", box: { left: 22, top: 30, width: 16, height: 48 } },
+  { id: "p2", label: "Verified Staff", confidence: 96, variant: "secondary", box: { left: 58, top: 34, width: 14, height: 42 } },
+  { id: "o1", label: "Bag", variant: "object", box: { left: 34, top: 60, width: 8, height: 12 } },
+];
+
+const EASE = [0.22, 1, 0.36, 1] as const;
+
+/* ------------------------------------------------------------------ */
+/* Small pieces                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Live CCTV-style timestamp. Renders after mount to avoid a hydration mismatch. */
+function LiveTimestamp() {
+  const [now, setNow] = useState<Date | null>(null);
+
+  useEffect(() => {
+    setNow(new Date());
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  if (!now) return <span className="tabular-nums">--:--:--</span>;
+
+  const date = now.toLocaleDateString("en-CA"); // YYYY-MM-DD
+  const time = now.toLocaleTimeString("en-GB", { hour12: false });
+  return (
+    <span className="tabular-nums">
+      {date} {time}
+    </span>
+  );
+}
+
+function DetectionBox({ d, index }: { d: Detection; index: number }) {
+  const styles = {
+    primary: { frame: "border-2 border-[#70C9F5]", tag: "bg-[#38A9E8] text-white" },
+    secondary: { frame: "border-2 border-white/80", tag: "bg-[#102A43] text-white border border-white/30" },
+    object: { frame: "border border-dashed border-[#70C9F5]", tag: "bg-[#102A43] text-[#70C9F5] border border-[#70C9F5]/40" },
+  }[d.variant];
+
+  const tagBelow = d.variant === "object";
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 1.06 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.35, delay: 0.8 + index * 0.2, ease: EASE }}
+      className={`absolute rounded-sm ${styles.frame}`}
+      style={{
+        left: `${d.box.left}%`,
+        top: `${d.box.top}%`,
+        width: `${d.box.width}%`,
+        height: `${d.box.height}%`,
+      }}
+    >
+      <span
+        className={`absolute left-[-2px] whitespace-nowrap rounded-sm px-1.5 py-0.5 font-mono text-[10px] font-medium ${styles.tag} ${
+          tagBelow ? "top-full mt-1" : "bottom-full mb-1"
+        }`}
+      >
+        {d.label}
+        {d.confidence !== undefined && <span className="opacity-80"> {d.confidence}%</span>}
+      </span>
+    </motion.div>
+  );
+}
+
+const PILLARS = [
+  { icon: Camera, label: "AI Camera Feeds" },
+  { icon: Scan, label: "Object & Face AI" },
+  { icon: ShieldCheck, label: "Mobile Chat Control" },
+] as const;
+
+/* ------------------------------------------------------------------ */
+/* Section                                                             */
+/* ------------------------------------------------------------------ */
 
 export function HeroSection() {
-  const shouldReduceMotion = useReducedMotion();
+  const reduce = useReducedMotion();
+
+  const fadeUp = (delay: number) => ({
+    initial: { opacity: 0, y: reduce ? 0 : 12 },
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.5, delay: reduce ? 0 : delay, ease: EASE },
+  });
 
   return (
     <section
       id="home"
-      className="relative pt-28 pb-20 lg:pt-36 lg:pb-28 overflow-hidden bg-gradient-to-b from-[#F3F9FD] via-white to-white"
+      aria-labelledby="hero-heading"
+      className="relative overflow-hidden border-b border-[#DCECF8] bg-[#F7FBFE] pb-20 pt-28 lg:pb-28 lg:pt-36"
     >
-      {/* Soft Animated Light-Blue Ambient Backdrop */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true">
-        <div className="absolute inset-0 bg-camai-grid opacity-70" />
-        <motion.div
-          animate={
-            shouldReduceMotion
-              ? undefined
-              : {
-                  scale: [1, 1.08, 1],
-                  opacity: [0.35, 0.5, 0.35],
-                }
-          }
-          transition={{ duration: 9, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute -top-32 -right-24 w-[580px] h-[580px] rounded-full bg-radial from-[#70C9F5]/35 via-[#38A9E8]/10 to-transparent blur-3xl"
-        />
-        <motion.div
-          animate={
-            shouldReduceMotion
-              ? undefined
-              : {
-                  scale: [1, 1.1, 1],
-                  opacity: [0.25, 0.4, 0.25],
-                }
-          }
-          transition={{ duration: 11, repeat: Infinity, ease: "easeInOut", delay: 1.5 }}
-          className="absolute top-1/3 -left-32 w-[460px] h-[460px] rounded-full bg-radial from-[#70C9F5]/30 via-[#38A9E8]/5 to-transparent blur-3xl"
-        />
-      </div>
-
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
-          {/* Left Column: Messaging & CTAs */}
-          <div className="lg:col-span-6 text-left">
-            <motion.div
-              initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#70C9F5]/50 shadow-sm mb-6"
-            >
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-camai-pulse-ring absolute inline-flex h-full w-full rounded-full bg-[#38A9E8]" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#38A9E8]" />
-              </span>
-              <span className="text-xs font-semibold tracking-[0.12em] uppercase text-[#174A70]">
-                AI-POWERED INTELLIGENT SECURITY
-              </span>
-            </motion.div>
-
-            {/* Word-by-word Cinematic Headline Reveal */}
-            <h1 className="text-4xl sm:text-5xl xl:text-[3.45rem] font-bold text-[#102A43] tracking-tight leading-[1.12] mb-6">
-              <span className="block">
-                {headlineWordsLine1.map((word, idx) => (
-                  <motion.span
-                    key={word}
-                    initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: 0.45,
-                      delay: shouldReduceMotion ? 0 : 0.1 + idx * 0.08,
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    className="inline-block mr-[0.26em]"
-                  >
-                    {word}
-                  </motion.span>
-                ))}
-              </span>
-              <span className="block mt-1">
-                {headlineWordsLine2.map((word, idx) => (
-                  <motion.span
-                    key={word}
-                    initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 18 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: 0.48,
-                      delay: shouldReduceMotion ? 0 : 0.36 + idx * 0.09,
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
-                    className={`inline-block mr-[0.26em] ${
-                      idx >= 1
-                        ? "bg-gradient-to-r from-[#174A70] via-[#38A9E8] to-[#38A9E8] bg-clip-text text-transparent"
-                        : ""
-                    }`}
-                  >
-                    {word}
-                  </motion.span>
-                ))}
-              </span>
-            </h1>
-
+      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10">
+          {/* Left column: message & CTAs */}
+          <div className="lg:col-span-6">
             <motion.p
-              initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, delay: 0.55, ease: [0.22, 1, 0.36, 1] }}
-              className="text-base sm:text-lg text-[#526579] leading-relaxed max-w-xl mb-8"
+              {...fadeUp(0)}
+              className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#DCECF8] bg-white px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-[#174A70]"
             >
-              CamAI transforms traditional CCTV surveillance into intelligent,
-              AI-powered security. Detect incidents in real time, recognize
-              people and objects, track events, and interact with your security
-              system through a simple mobile application.
+              <span className="h-1.5 w-1.5 " aria-hidden="true" />
+              AI-powered security
             </motion.p>
 
-            {/* Primary & Secondary CTAs */}
-            <motion.div
-              initial={{ opacity: 0, y: shouldReduceMotion ? 0 : 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, delay: 0.68, ease: [0.22, 1, 0.36, 1] }}
-              className="flex flex-wrap items-center gap-4"
+            <motion.h1
+              id="hero-heading"
+              {...fadeUp(0.08)}
+              className="mb-6 text-4xl font-bold leading-[1.12] tracking-tight text-[#102A43] sm:text-5xl xl:text-[3.4rem]"
             >
+              See beyond surveillance.
+              <span className="block text-[#38A9E8]">Experience intelligent security.</span>
+            </motion.h1>
+
+            <motion.p
+              {...fadeUp(0.16)}
+              className="mb-8 max-w-xl text-base leading-relaxed text-[#526579] sm:text-lg"
+            >
+              CamAI turns traditional CCTV into intelligent security. Detect incidents in
+              real time, recognize people and objects, track events, and talk to your
+              security system through a simple mobile app.
+            </motion.p>
+
+            <motion.div {...fadeUp(0.24)} className="flex flex-wrap items-center gap-3">
               <a
                 href="#about"
-                className="group inline-flex items-center gap-2.5 px-7 py-3.5 rounded-xl bg-[#38A9E8] hover:bg-[#174A70] text-white font-medium text-base shadow-[0_12px_28px_-8px_rgba(56,169,232,0.55)] hover:shadow-[0_16px_32px_-8px_rgba(23,74,112,0.45)] transition-all duration-250 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#102A43]"
+                className="group relative inline-flex items-center gap-2 overflow-hidden rounded-xl bg-[#102A43] px-6 py-3.5 text-base font-medium text-white transition-[background-color,transform] duration-200 ease-out hover:bg-[#174A70] active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#38A9E8] focus-visible:ring-offset-2 motion-reduce:transition-none"
               >
                 Explore CamAI
-                <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
+                <span className="relative flex h-4 w-4 overflow-hidden" aria-hidden="true">
+                  {/* Arrow slides out, a new one slides in */}
+                  <ArrowRight className="absolute h-4 w-4 transition-transform duration-300 ease-out group-hover:translate-x-5 motion-reduce:transition-none" />
+                  <ArrowRight className="absolute h-4 w-4 -translate-x-5 transition-transform duration-300 ease-out group-hover:translate-x-0 motion-reduce:transition-none" />
+                </span>
               </a>
 
               <a
                 href="#how-it-works"
-                className="group inline-flex items-center gap-2.5 px-7 py-3.5 rounded-xl bg-white hover:bg-[#F3F9FD] text-[#102A43] border border-[#DCECF8] hover:border-[#70C9F5] font-medium text-base shadow-sm transition-all duration-250 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#38A9E8]"
+                className="group inline-flex items-center gap-2.5 rounded-xl border border-[#DCECF8] bg-white px-6 py-3.5 text-base font-medium text-[#102A43] transition-[border-color,transform] duration-200 ease-out hover:border-[#38A9E8] active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#38A9E8] focus-visible:ring-offset-2 motion-reduce:transition-none"
               >
-                <span className="w-6 h-6 rounded-full bg-[#F3F9FD] group-hover:bg-[#70C9F5]/25 flex items-center justify-center text-[#38A9E8] transition-colors">
-                  <Play className="w-3 h-3 fill-current ml-0.5" />
+                <span className="flex h-6 w-6 items-center justify-center rounded-full border border-[#DCECF8] text-[#38A9E8] transition-[background-color,border-color,color,transform] duration-200 group-hover:scale-110 group-hover:border-[#38A9E8] group-hover:bg-[#38A9E8] group-hover:text-white motion-reduce:transform-none">
+                  <Play className="ml-0.5 h-3 w-3 fill-current" aria-hidden="true" />
                 </span>
-                How It Works
+                How it works
               </a>
             </motion.div>
 
-            {/* Ecosystem Pillars Strip */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.6, delay: 0.85 }}
-              className="mt-10 pt-8 border-t border-[#DCECF8] grid grid-cols-3 gap-4 max-w-lg"
+            <motion.ul
+              {...fadeUp(0.32)}
+              className="mt-10 grid max-w-lg grid-cols-3 gap-4 border-t border-[#DCECF8] pt-8"
             >
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#F3F9FD] border border-[#DCECF8] flex items-center justify-center text-[#38A9E8] shrink-0">
-                  <Camera className="w-4 h-4" />
-                </div>
-                <span className="text-xs sm:text-sm font-medium text-[#102A43] leading-tight">
-                  AI Camera Feeds
-                </span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#F3F9FD] border border-[#DCECF8] flex items-center justify-center text-[#38A9E8] shrink-0">
-                  <Scan className="w-4 h-4" />
-                </div>
-                <span className="text-xs sm:text-sm font-medium text-[#102A43] leading-tight">
-                  Object & Face AI
-                </span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#F3F9FD] border border-[#DCECF8] flex items-center justify-center text-[#38A9E8] shrink-0">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <span className="text-xs sm:text-sm font-medium text-[#102A43] leading-tight">
-                  Mobile Chat Control
-                </span>
-              </div>
-            </motion.div>
+              {PILLARS.map(({ icon: Icon, label }) => (
+                <li key={label} className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DCECF8] bg-white text-[#38A9E8]">
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="text-xs font-medium leading-tight text-[#102A43] sm:text-sm">{label}</span>
+                </li>
+              ))}
+            </motion.ul>
           </div>
 
-          {/* Right Column: Sophisticated CamAI Ecosystem Visual */}
+          {/* Right column: live camera feed */}
           <motion.div
-            initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.96, y: shouldReduceMotion ? 0 : 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.75, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            className="lg:col-span-6 relative"
+            initial={{ opacity: 0, y: reduce ? 0 : 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: reduce ? 0 : 0.2, ease: EASE }}
+            className="relative lg:col-span-6"
           >
             <div className="relative mx-auto max-w-[580px]">
-              {/* Main AI Surveillance Viewport Frame */}
-              <div className="relative rounded-3xl bg-white border border-[#DCECF8] p-3 sm:p-4 camai-card-shadow">
-                {/* Camera Top Telemetry Bar */}
-                <div className="flex items-center justify-between px-3 py-2 mb-3 rounded-xl bg-[#F3F9FD] border border-[#DCECF8]">
+              <div className="rounded-2xl border border-[#DCECF8] bg-white p-3 shadow-[0_1px_2px_rgba(16,42,67,0.05),0_16px_40px_-20px_rgba(16,42,67,0.25)] sm:p-4">
+                {/* Feed header */}
+                <div className="mb-3 flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-[#38A9E8] animate-pulse" />
-                    <span className="text-xs font-semibold text-[#102A43] tracking-wide">
-                      CAM-01 · MAIN ENTRANCE
-                    </span>
+                    <span className="h-2 w-2 rounded-full bg-red-500 motion-safe:animate-pulse" aria-hidden="true" />
+                    <span className="text-xs font-semibold tracking-wide text-[#102A43]">CAM-01 · Main entrance</span>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] font-medium text-[#174A70]">
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-[#70C9F5]/40">
-                      AI Vision Active
-                    </span>
-                  </div>
+                  <span className="rounded-md border border-[#DCECF8] px-2 py-0.5 text-[11px] font-medium text-[#174A70]">
+                    AI vision active
+                  </span>
                 </div>
 
-                {/* Stylized Camera Scene + Detection Bounding Boxes + Scanning Line */}
-                <div className="relative h-[300px] sm:h-[340px] rounded-2xl overflow-hidden bg-gradient-to-br from-[#102A43] via-[#174A70] to-[#102A43] border border-[#174A70]">
-                  {/* Architectural Lobby Perspective SVG */}
-                  <svg
-                    viewBox="0 0 600 360"
-                    className="w-full h-full object-cover opacity-90"
-                    fill="none"
-                    xmlns="http://www.w3.org/2000/svg"
-                    aria-hidden="true"
-                  >
-                    {/* Perspective floor & architectural glass */}
-                    <defs>
-                      <linearGradient id="floorGrad" x1="0" y1="220" x2="0" y2="360" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stopColor="#174A70" stopOpacity="0.6" />
-                        <stop offset="100%" stopColor="#0C2034" stopOpacity="0.95" />
-                      </linearGradient>
-                      <linearGradient id="glassGrad" x1="0" y1="30" x2="600" y2="230" gradientUnits="userSpaceOnUse">
-                        <stop offset="0%" stopColor="#38A9E8" stopOpacity="0.22" />
-                        <stop offset="50%" stopColor="#70C9F5" stopOpacity="0.1" />
-                        <stop offset="100%" stopColor="#174A70" stopOpacity="0.3" />
-                      </linearGradient>
-                    </defs>
-                    <rect width="600" height="230" fill="url(#glassGrad)" />
-                    <path d="M0 230L600 230L600 360L0 360Z" fill="url(#floorGrad)" />
-                    {/* Architectural Columns & Glass Panels */}
-                    <line x1="120" y1="0" x2="120" y2="230" stroke="#70C9F5" strokeOpacity="0.2" strokeWidth="2" />
-                    <line x1="270" y1="0" x2="270" y2="230" stroke="#70C9F5" strokeOpacity="0.2" strokeWidth="2" />
-                    <line x1="440" y1="0" x2="440" y2="230" stroke="#70C9F5" strokeOpacity="0.2" strokeWidth="2" />
-                    <line x1="0" y1="230" x2="600" y2="230" stroke="#70C9F5" strokeOpacity="0.35" strokeWidth="1.5" />
-                    {/* Perspective floor grid lines */}
-                    <line x1="300" y1="230" x2="60" y2="360" stroke="#70C9F5" strokeOpacity="0.12" />
-                    <line x1="300" y1="230" x2="210" y2="360" stroke="#70C9F5" strokeOpacity="0.12" />
-                    <line x1="300" y1="230" x2="390" y2="360" stroke="#70C9F5" strokeOpacity="0.12" />
-                    <line x1="300" y1="230" x2="540" y2="360" stroke="#70C9F5" strokeOpacity="0.12" />
-                    {/* Modern Security Camera Icon mounted top-left */}
-                    <g transform="translate(26, 22)">
-                      <rect x="0" y="10" width="44" height="22" rx="6" fill="#FFFFFF" fillOpacity="0.15" stroke="#70C9F5" strokeWidth="1.5" />
-                      <circle cx="34" cy="21" r="6" fill="#38A9E8" fillOpacity="0.5" stroke="#70C9F5" strokeWidth="1.5" />
-                      <circle cx="34" cy="21" r="2.2" fill="#FFFFFF" />
-                    </g>
-                    {/* Person Silhouette 1 (walking center-left) */}
-                    <g transform="translate(152, 130)">
-                      <circle cx="24" cy="18" r="11" fill="#70C9F5" fillOpacity="0.7" />
-                      <path
-                        d="M8 42C8 35 15 31 24 31C33 31 40 35 40 42L44 82L34 84L31 124H17L14 84L4 82L8 42Z"
-                        fill="#70C9F5"
-                        fillOpacity="0.48"
-                      />
-                    </g>
-                    {/* Object / Briefcase Silhouette near Person 1 */}
-                    <rect x="204" y="218" width="24" height="18" rx="3" fill="#38A9E8" fillOpacity="0.55" stroke="#70C9F5" strokeOpacity="0.6" />
-                    {/* Person Silhouette 2 (background right) */}
-                    <g transform="translate(362, 150) scale(0.84)">
-                      <circle cx="24" cy="18" r="11" fill="#FFFFFF" fillOpacity="0.45" />
-                      <path
-                        d="M8 42C8 35 15 31 24 31C33 31 40 35 40 42L44 82L34 84L31 124H17L14 84L4 82L8 42Z"
-                        fill="#FFFFFF"
-                        fillOpacity="0.3"
-                      />
-                    </g>
-                  </svg>
-
-                  {/* Animated Scanning Sweep Line */}
-                  <div
-                    aria-hidden="true"
-                    className="animate-camai-scan absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-transparent via-[#70C9F5]/35 to-transparent border-b border-[#70C9F5]/80 pointer-events-none"
+                {/* Camera frame with real photo */}
+                <div className="relative aspect-[16/10] overflow-hidden rounded-xl bg-[#0C2034]">
+                  <Image
+                    src={FEED_IMAGE.src}
+                    alt={FEED_IMAGE.alt}
+                    fill
+                    priority
+                    // Remote photos are already resized by Unsplash's CDN, so the
+                    // browser loads them directly instead of via the Next.js optimizer.
+                    unoptimized={FEED_IMAGE.src.startsWith("http")}
+                    sizes="(min-width: 1024px) 560px, 100vw"
+                    className="object-cover saturate-[0.85]"
                   />
 
-                  {/* Animated AI Detection Bounding Box 1: Person */}
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.94 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.6, delay: 0.7 }}
-                    className="absolute left-[23%] top-[33%] w-[16%] h-[42%] border-2 border-[#70C9F5] rounded-md bg-[#70C9F5]/10"
-                  >
-                    <span className="absolute -top-6 left-0 px-2 py-0.5 rounded bg-[#38A9E8] text-white text-[10px] font-semibold whitespace-nowrap shadow">
-                      Person · 98%
+                  {/* Real CCTV-style overlay text */}
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 font-mono text-[11px] text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]">
+                    <span className="flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden="true" />
+                      REC
                     </span>
-                    <span className="absolute -top-1 -left-1 w-2 h-2 border-t-2 border-l-2 border-white" />
-                    <span className="absolute -bottom-1 -right-1 w-2 h-2 border-b-2 border-r-2 border-white" />
-                  </motion.div>
-
-                  {/* Animated AI Detection Bounding Box 2: Object */}
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.94 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.6, delay: 0.95 }}
-                    className="absolute left-[33%] top-[59%] w-[9%] h-[11%] border border-dashed border-[#70C9F5] rounded bg-[#38A9E8]/15"
-                  >
-                    <span className="absolute -bottom-5 left-0 px-1.5 py-0.5 rounded bg-[#102A43]/90 border border-[#70C9F5]/40 text-[#70C9F5] text-[9px] font-medium whitespace-nowrap">
-                      Bag
-                    </span>
-                  </motion.div>
-
-                  {/* Animated AI Detection Bounding Box 3: Staff */}
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.94 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.6, delay: 1.15 }}
-                    className="absolute left-[58%] top-[39%] w-[13%] h-[34%] border border-[#70C9F5]/80 rounded-md bg-white/5"
-                  >
-                    <span className="absolute -top-6 left-0 px-2 py-0.5 rounded bg-[#102A43]/90 border border-[#70C9F5]/60 text-white text-[10px] font-medium whitespace-nowrap">
-                      Verified Staff
-                    </span>
-                  </motion.div>
-
-                  {/* Top-Right CCTV Lens Badge */}
-                  <div className="absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-[#102A43]/80 backdrop-blur-sm border border-[#70C9F5]/30 flex items-center gap-1.5">
-                    <Camera className="w-3.5 h-3.5 text-[#70C9F5]" />
-                    <span className="text-[11px] font-medium text-white">AI Edge Feed</span>
+                    <LiveTimestamp />
                   </div>
 
-                  {/* Bottom Telemetry Strip */}
-                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#102A43]/80 backdrop-blur-md border border-[#70C9F5]/25 text-white text-[11px]">
+                  {DETECTIONS.map((d, i) => (
+                    <DetectionBox key={d.id} d={d} index={i} />
+                  ))}
+
+                  {/* Status strip */}
+                  <div className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-2 rounded-lg bg-[#102A43]/85 px-3 py-2 text-[11px] text-white">
                     <span className="flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-[#70C9F5]" />
-                      Real-time event indexing active
+                      <Activity className="h-3.5 w-3.5 text-[#70C9F5]" aria-hidden="true" />
+                      Event indexing active
                     </span>
-                    <span className="text-[#70C9F5] font-medium">2 Subjects Tracked</span>
+                    <span className="font-medium text-[#70C9F5]">
+                      {DETECTIONS.filter((d) => d.variant !== "object").length} people tracked
+                    </span>
                   </div>
                 </div>
+
+                <p className="mt-2 px-1 text-right text-[10px] text-[#8296A8]">
+                  Photo:{" "}
+                  <a
+                    href={FEED_IMAGE.credit.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline-offset-2 hover:text-[#174A70] hover:underline"
+                  >
+                    {FEED_IMAGE.credit.name} / Unsplash
+                  </a>
+                </p>
               </div>
 
-              {/* Floating Notification Card (Top-Left Overlap) */}
+              {/* Event notification */}
               <motion.div
-                initial={{ opacity: 0, x: -16 }}
+                initial={{ opacity: 0, x: reduce ? 0 : -12 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.6, delay: 0.9 }}
-                className="hidden sm:flex items-center gap-3 absolute -left-6 top-16 px-3.5 py-2.5 rounded-2xl bg-white border border-[#DCECF8] shadow-[0_14px_30px_-8px_rgba(16,42,67,0.16)] max-w-[225px]"
+                transition={{ duration: 0.45, delay: reduce ? 0 : 1.3, ease: EASE }}
+                className="absolute -left-6 top-20 hidden max-w-[230px] items-center gap-3 rounded-xl border border-[#DCECF8] bg-white px-3.5 py-2.5 shadow-[0_12px_28px_-12px_rgba(16,42,67,0.25)] sm:flex"
               >
-                <div className="w-9 h-9 rounded-xl bg-[#F3F9FD] border border-[#70C9F5]/40 flex items-center justify-center text-[#38A9E8] shrink-0">
-                  <Bell className="w-4 h-4" />
-                </div>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F3F9FD] text-[#38A9E8]">
+                  <Bell className="h-4 w-4" aria-hidden="true" />
+                </span>
                 <div>
-                  <p className="text-xs font-semibold text-[#102A43]">Event Logged</p>
-                  <p className="text-[11px] text-[#526579] leading-snug">
-                    Visitor entered Gate A · 09:42
-                  </p>
+                  <p className="text-xs font-semibold text-[#102A43]">Event logged</p>
+                  <p className="text-[11px] leading-snug text-[#526579]">Visitor entered Gate A · 09:42</p>
                 </div>
               </motion.div>
 
-              {/* Floating Smartphone CamAI Chat Mockup (Bottom-Right Overlap) */}
+              {/* Mobile app preview */}
               <motion.div
-                initial={{ opacity: 0, y: 24 }}
+                initial={{ opacity: 0, y: reduce ? 0 : 16 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.7, delay: 1.0 }}
-                className="animate-camai-float mt-5 sm:mt-0 sm:absolute sm:-right-5 sm:-bottom-10 w-full sm:w-[235px] rounded-[24px] bg-[#102A43] p-2 shadow-[0_24px_48px_-12px_rgba(16,42,67,0.35)] border border-[#174A70]"
+                transition={{ duration: 0.5, delay: reduce ? 0 : 1.5, ease: EASE }}
+                className="mt-5 w-full rounded-[22px] border border-[#174A70] bg-[#102A43] p-1.5 shadow-[0_20px_40px_-16px_rgba(16,42,67,0.4)] sm:absolute sm:-bottom-10 sm:-right-5 sm:mt-0 sm:w-[235px]"
               >
-                <div className="rounded-[18px] bg-white overflow-hidden">
-                  {/* Phone Notch Header */}
-                  <div className="bg-[#102A43] text-white px-3.5 py-2.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-[#70C9F5]" />
-                      <span className="text-xs font-semibold tracking-tight">CamAI Mobile</span>
-                    </div>
-                    <span className="text-[10px] text-[#70C9F5]">Preview</span>
+                <div className="overflow-hidden rounded-[17px] bg-white">
+                  <div className="flex items-center justify-between bg-[#102A43] px-3.5 py-2.5 text-white">
+                    <span className="text-xs font-semibold">CamAI</span>
+                    <span className="text-[10px] text-[#70C9F5]">Online</span>
                   </div>
-
-                  {/* Mini Chat Exchange */}
-                  <div className="p-3 space-y-2.5 bg-[#F3F9FD]/60">
-                    <div className="ml-auto max-w-[85%] rounded-xl rounded-tr-sm bg-[#38A9E8] text-white px-2.5 py-1.5 text-[11px] font-medium">
+                  <div className="space-y-2.5 bg-[#F7FBFE] p-3">
+                    <div className="ml-auto max-w-[85%] rounded-xl rounded-tr-sm bg-[#38A9E8] px-2.5 py-1.5 text-[11px] font-medium text-white">
                       Who entered Gate A?
                     </div>
-                    <div className="mr-auto max-w-[92%] rounded-xl rounded-tl-sm bg-white border border-[#DCECF8] px-2.5 py-2 text-[11px] text-[#102A43] shadow-xs">
-                      <div className="flex items-center gap-1.5 text-[#38A9E8] font-semibold mb-1">
-                        <UserCheck className="w-3.5 h-3.5" />
-                        <span>Summary Ready</span>
+                    <div className="mr-auto max-w-[92%] rounded-xl rounded-tl-sm border border-[#DCECF8] bg-white px-2.5 py-2 text-[11px] text-[#102A43]">
+                      <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#174A70]">
+                        <UserCheck className="h-3.5 w-3.5 text-[#38A9E8]" aria-hidden="true" />
+                        2 people at 09:42
                       </div>
-                      <p className="text-[#526579] leading-snug">
-                        1 verified staff &amp; 1 visitor logged at 09:42.
-                      </p>
+                      <p className="leading-snug text-[#526579]">1 verified staff member and 1 visitor.</p>
                       <div className="mt-1.5 flex items-center gap-1 text-[10px] font-medium text-[#174A70]">
-                        <CheckCircle2 className="w-3 h-3 text-[#38A9E8]" />
-                        <span>Clip #14 attached</span>
+                        <CheckCircle2 className="h-3 w-3 text-[#38A9E8]" aria-hidden="true" />
+                        Clip #14 attached
                       </div>
                     </div>
                   </div>
