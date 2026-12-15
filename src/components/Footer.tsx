@@ -1,15 +1,11 @@
-"use client";
-
-import React from "react";
-import { ArrowUp, Mail, MapPin, Phone } from "lucide-react";
+import { Suspense } from "react";
+import { Mail, MapPin, Phone } from "lucide-react";
 import { CONTACT_INFO, NAV_LINKS, SERVICES_FEATURES } from "@/data/camaiContent";
 import { CamAILogo } from "./CamAILogo";
+import { BackToTopButton } from "./BackToTopButton";
+import { CopyrightYear } from "./CopyrightYear";
 
 export function Footer() {
-  const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
   return (
     <footer className="bg-[#0B1E30] text-white border-t border-[#174A70]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
@@ -99,18 +95,14 @@ export function Footer() {
         {/* Bottom Bar */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-xs text-white/60">
-            &copy; {new Date().getFullYear()} CamAI. All rights reserved.
+            &copy;{" "}
+            <Suspense fallback={null}>
+              <CopyrightYear />
+            </Suspense>{" "}
+            CamAI. All rights reserved.
           </p>
 
-          <button
-            type="button"
-            onClick={scrollToTop}
-            aria-label="Back to top"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-[#38A9E8] text-xs font-medium text-white transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#70C9F5]"
-          >
-            Back to Top
-            <ArrowUp className="w-3.5 h-3.5" />
-          </button>
+          <BackToTopButton />
         </div>
       </div>
     </footer>
