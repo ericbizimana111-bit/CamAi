@@ -43,7 +43,7 @@ const DETECTION_TARGETS: DetectionTarget[] = [
   {
     id: "bag",
     label: "Object · Briefcase",
-    confidence: "94%",
+    confidence: "95%",
     category: "object",
     boxClass: "left-[29%] top-[61%] w-[8%] h-[13%]",
     timestamp: "10:14:11",
