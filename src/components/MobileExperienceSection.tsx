@@ -96,7 +96,7 @@ const SCENARIOS: ChatScenario[] = [
         type: "clip",
       },
     ],
-  },
+  },useReducedMotion
 ];
 
 export function MobileExperienceSection() {
